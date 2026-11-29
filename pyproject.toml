@@ -10,7 +10,7 @@ dependencies = [
     "pydantic>=2.13.4",
     "requests>=2.33.0",
     "selenium>=4.46.0",
-    "soupsieve>=2.10",
+    "soupsieve>=4.0.0",
     "sqlalchemy>=2.0.51",
     "urllib3>=2.8.0",
 ]
