@@ -49,6 +49,18 @@ class NintendoUK(Stockist):
     base_url: str = "https://store.nintendo.co.uk/api/catalog/products"
     name: str = "Nintendo UK"
 
+    def _end_or_fail(self, reason: str) -> None:
+        """Raise if a page after the first failed, so a partial listing is not saved.
+
+        A failed first page just ends the run with nothing found, as before.
+        """
+        offset = self.params["offset"]
+        if offset > 0:
+            raise RuntimeError(
+                f"{self.name}: page at offset {offset} failed ({reason}), "
+                "discarding the partial listing"
+            )
+
     def get_amiibo(self) -> list[dict[str, Any]]:
         all_found: list[dict[str, Any]] = []
         complete = False
@@ -59,6 +71,7 @@ class NintendoUK(Stockist):
 
             if not response.content:
                 log.error(f"{self.name}: request failed or returned nothing")
+                self._end_or_fail("request failed or returned nothing")
                 break
 
             cards: Any
@@ -68,28 +81,34 @@ class NintendoUK(Stockist):
                 log.error(
                     f"Invalid JSON: {exc.msg}, line {exc.lineno}, column {exc.colno}"
                 )
-                cards = []
+                self._end_or_fail(f"invalid JSON ({exc.msg})")
+                break
             except AttributeError as e:
                 log.error(f"Invalid attribute: {e}")
-                cards = []
+                self._end_or_fail(f"invalid response ({e})")
+                break
 
             if not cards:
+                self._end_or_fail("empty response")
                 break
 
             if not isinstance(cards, dict) or "data" not in cards:
                 # Without this the same page would be requested forever.
                 log.warning("Unexpected response from API: no data key")
+                self._end_or_fail("unexpected response, no data key")
                 break
-            log.debug(f"{cards['data']}")
+            log.debug("%s", cards["data"])
             if cards["data"] is None:
                 log.warning("No data returned from API")
+                self._end_or_fail("no data returned")
                 break
             data = cards["data"]
             if not isinstance(data, dict) or "products" not in data:
                 log.warning("Unexpected response from API: no products key")
+                self._end_or_fail("unexpected response, no products key")
                 break
 
-            log.debug(f"{data['products']}")
+            log.debug("%s", data["products"])
             if len(data["products"]) == 0:
                 complete = True
             for card in data["products"]:

@@ -53,7 +53,7 @@ Some shops, Nintendo UK especially, now and then report a product as out of stoc
 
 So when a product that is in stock or on pre-order is reported as out of stock, Amiibot waits. It only records the change and sends the alert once the shop has said so `OUT_OF_STOCK_CONFIRM_RUNS` runs in a row (3 by default). If the product is back to its old status before that, the blip is ignored: no "Out of Stock" alert, no "In stock" alert after it, and it doesn't count towards flapping. The log says when Amiibot is waiting and when it ignored a blip.
 
-Only that one change is held back. "In stock" and "Pre-order" alerts, and a move from in stock to pre-order, are sent straight away. A run where the product is missing from the shop's listing starts the count again. Price changes aren't looked at on the runs it is waiting, but they're picked up once the product is back or the drop is confirmed.
+Only that one change is held back. "In stock" and "Pre-order" alerts, and a move from in stock to pre-order, are sent straight away. A run where the product is missing from the shop's listing doesn't count either way, so the count picks up where it left off once the product is seen again. If it stays missing long enough to be marked as no longer listed, the count is dropped. Price changes aren't looked at on the runs it is waiting, but they're picked up once the product is back or the drop is confirmed.
 
 The catch is that a real sell-out is alerted two runs later than it would otherwise be.
 

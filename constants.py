@@ -82,7 +82,9 @@ FLAP_ALERT_COOLDOWN_MINUTES = 720
 OUT_OF_STOCK_CONFIRM_RUNS = 3
 """Runs in a row an In stock or Pre-order item must be reported Out of Stock before
    the change is accepted. Shorter blips are ignored, so neither the Out of Stock
-   alert nor the In stock alert that would follow it is sent."""
+   alert nor the In stock alert that would follow it is sent. A run where the
+   item is missing from the scrape neither counts nor resets the count, and
+   seeing it with any other status or delisting it does."""
 
 # ============================================================================
 # DATABASE SETTINGS

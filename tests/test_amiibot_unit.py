@@ -1,6 +1,20 @@
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
+
+@pytest.fixture
+def isolated_main_state(tmp_path, monkeypatch):
+    """Keep tests that call main() off the real lock file and module globals."""
+    import amiibot
+
+    monkeypatch.setattr(amiibot, "_LOCK_PATH", tmp_path / ".amiibot.lock")
+    yield
+    amiibot.cleanup()
+    amiibot._database = None
+    amiibot._messengers = None
+
 
 class TestAmiibotLogging:
     def test_logging_constants(self):
@@ -53,6 +67,7 @@ class TestAmiibotCleanup:
             amiibot._database = original_db
 
 
+@pytest.mark.usefixtures("isolated_main_state")
 class TestAmiibotMainExecution:
     @patch("amiibot.Scraper")
     @patch("amiibot.StockistManager")
@@ -144,6 +159,7 @@ class TestAmiibotMainExecution:
         assert result.exit_code == 2
 
 
+@pytest.mark.usefixtures("isolated_main_state")
 class TestNewOnlyFlag:
     @staticmethod
     def _run_main(new_only=None):

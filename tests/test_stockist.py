@@ -740,6 +740,64 @@ class TestNintendoUKSpecific:
         assert result == []
         mock_scrape.assert_called_once()
 
+    @staticmethod
+    def _page(products):
+        import json
+
+        page = Mock()
+        page.content = json.dumps({"data": {"products": products}}).encode()
+        return page
+
+    @staticmethod
+    def _full_page():
+        return [
+            {
+                "name": f"Amiibo {i}",
+                "pricePerUnit": 19.99,
+                "c_productImages": ["img"],
+                "path": f"/amiibo-{i}",
+                "c_availabilityModel": {"type": "InStock"},
+            }
+            for i in range(2)
+        ]
+
+    @pytest.mark.parametrize(
+        "second",
+        [b"", b"Invalid JSON", b'{"data": null}', b'{"data": {}}', b'["x"]', b"{}"],
+    )
+    @patch("stockist.nintendouk.NintendoUK.scrape")
+    def test_nintendo_uk_failed_later_page_raises(
+        self, mock_scrape, second, nintendo_uk
+    ):
+        """A failed page after the first must not save a partial listing."""
+        bad = Mock()
+        bad.content = second
+        mock_scrape.side_effect = [self._page(self._full_page()), bad]
+
+        with pytest.raises(RuntimeError, match="offset 24"):
+            nintendo_uk.get_amiibo()
+
+    @patch("stockist.nintendouk.NintendoUK.scrape")
+    def test_nintendo_uk_failed_first_page_returns_empty(
+        self, mock_scrape, nintendo_uk
+    ):
+        bad = Mock()
+        bad.content = b""
+        mock_scrape.return_value = bad
+
+        assert nintendo_uk.get_amiibo() == []
+
+    @patch("stockist.nintendouk.NintendoUK.scrape")
+    def test_nintendo_uk_empty_products_page_ends_normally(
+        self, mock_scrape, nintendo_uk
+    ):
+        mock_scrape.side_effect = [self._page(self._full_page()), self._page([])]
+
+        result = nintendo_uk.get_amiibo()
+
+        assert len(result) == 2
+        assert mock_scrape.call_count == 2
+
     @patch("stockist.nintendouk.NintendoUK.scrape")
     def test_nintendo_uk_get_amiibo_out_of_stock(self, mock_scrape, nintendo_uk):
         """Test Nintendo UK handles out of stock items."""

@@ -259,7 +259,10 @@ class Scraper:
             validated_items, skip_delisting=skip_delisting, new_only=self.new_only
         )
         if len(queued) == 0:
-            log.info(f"No changes detected for {stockist.name}")
+            if self.new_only:
+                log.info(f"No new products for {stockist.name}")
+            else:
+                log.info(f"No changes detected for {stockist.name}")
         else:
             log.info(f"Queued {len(queued)} notification(s) for {stockist.name}")
 

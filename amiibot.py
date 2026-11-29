@@ -112,7 +112,7 @@ def cleanup() -> None:
     log.info("Shutdown complete")
 
 
-def main(log_json: bool = False, new_only: bool = False) -> RunResult:
+def main(new_only: bool = False) -> RunResult:
     global _lock_file
     try:
         # Deliberately held open for the whole process; released in cleanup().

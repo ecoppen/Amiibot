@@ -659,10 +659,10 @@ class Database:
             item.pending_runs = 0
 
     @staticmethod
-    def _out_of_stock_unconfirmed(item: AmiiboStock, new_stock: str) -> bool:
+    def _hold_unconfirmed_out_of_stock(item: AmiiboStock, new_stock: str) -> bool:
         """Count a run that reports an In stock or Pre-order item as Out of Stock.
 
-        Returns True while the report has been seen fewer than
+        Updates the item's pending count as a side effect. Returns True while the report has been seen fewer than
         ``OUT_OF_STOCK_CONFIRM_RUNS`` runs in a row, so the caller leaves the
         stored status alone. Anything else (including the run that reaches the
         threshold) returns False and the transition goes ahead.
@@ -776,8 +776,10 @@ class Database:
         events are applied to state but not returned).
 
         An In stock or Pre-order item reported as Out of Stock is left as it is
-        until that has been seen ``OUT_OF_STOCK_CONFIRM_RUNS`` runs in a row. Any
-        other outcome for the item in between forgets the count.
+        until that has been seen ``OUT_OF_STOCK_CONFIRM_RUNS`` runs in a row. A
+        run where the item is missing from the scrape (or the run is skipped by
+        the health check) neither counts nor resets the count. Seeing the item
+        with any other status forgets the count, and so does delisting it.
 
         With ``new_only``, events for items already in the database are applied
         to state but not enqueued or returned. New items still are.
@@ -818,7 +820,9 @@ class Database:
                             self._clear_pending(item)
                             event = self._handle_stock_change(session, item, new_datum)
                         elif new_datum["Stock"] != item.Stock:
-                            if self._out_of_stock_unconfirmed(item, new_datum["Stock"]):
+                            if self._hold_unconfirmed_out_of_stock(
+                                item, new_datum["Stock"]
+                            ):
                                 continue
                             self._clear_pending(item)
                             self._record_stock_transition(item, utcnow())
@@ -841,12 +845,10 @@ class Database:
                         # Already delisted: do not count misses or re-emit.
                         continue
                     elif skip_delisting:
-                        self._clear_pending(item)
                         log.debug(
                             f"Skipping delisting check for {item.Title} (health check active)"
                         )
                     else:
-                        self._clear_pending(item)
                         item.missed_count += 1
                         log.info(
                             f"{item.Title} missed {item.missed_count} time(s) "
@@ -854,6 +856,7 @@ class Database:
                         )
                         if item.missed_count >= SCRAPING_FAILURE_GRACE_PERIOD:
                             statistics["Deleted"] += 1
+                            self._clear_pending(item)
                             event = self._handle_delisted_item(session, item)
 
                     if event is not None:
@@ -879,5 +882,5 @@ class Database:
             f"Deleted: {statistics['Deleted']}"
         )
         if skipped:
-            log.info(f"new-only: skipped {skipped} alert(s) for existing products")
+            log.info(f"new-only: held back {skipped} change(s) for existing products")
         return output

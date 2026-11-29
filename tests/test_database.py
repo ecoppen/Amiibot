@@ -1198,32 +1198,35 @@ class TestOutOfStockConfirmation:
         assert self._scrape(database, "Out of Stock") == []
         self._assert_pending(database, "Out of Stock", 1)
 
-    def test_missed_run_resets_the_count(self, database):
+    def _run_with_other(self, database, item_stock):
+        """Scrape with the item at the given stock, or missing when None.
+
+        Returns the stock of each event produced for the item.
+        """
         other = _datum("https://t.com/2")
-        database.check_then_add_or_update_amiibo([_datum(), other])
+        data = [other] if item_stock is None else [_datum(stock=item_stock), other]
+        return [
+            e["Stock"]
+            for e in database.check_then_add_or_update_amiibo(data)
+            if e["URL"] == "https://t.com/1"
+        ]
 
-        def run(item_stock):
-            data = [other] if item_stock is None else [_datum(stock=item_stock), other]
-            return [
-                e["Stock"]
-                for e in database.check_then_add_or_update_amiibo(data)
-                if e["URL"] == "https://t.com/1"
-            ]
+    def test_missed_run_keeps_the_count(self, database):
+        database.check_then_add_or_update_amiibo([_datum(), _datum("https://t.com/2")])
 
-        assert run("Out of Stock") == []
+        assert self._run_with_other(database, "Out of Stock") == []
         self._assert_pending(database, "Out of Stock", 1)
 
-        assert run(None) == []
-        self._assert_pending(database, None, 0)
+        assert self._run_with_other(database, None) == []
+        self._assert_pending(database, "Out of Stock", 1)
         assert self._item(database).missed_count == 1
 
-        # Two more runs are not enough, because the count started again.
-        assert run("Out of Stock") == []
-        assert run("Out of Stock") == []
+        # The count picks up where it left off.
+        assert self._run_with_other(database, "Out of Stock") == []
         self._assert_pending(database, "Out of Stock", 2)
-        assert run("Out of Stock") == ["Out of Stock"]
+        assert self._run_with_other(database, "Out of Stock") == ["Out of Stock"]
 
-    def test_run_skipped_by_health_check_also_resets_the_count(self, database):
+    def test_run_skipped_by_health_check_keeps_the_count(self, database):
         other = _datum("https://t.com/2")
         database.check_then_add_or_update_amiibo([_datum(), other])
         database.check_then_add_or_update_amiibo([_datum(stock="Out of Stock"), other])
@@ -1231,8 +1234,35 @@ class TestOutOfStockConfirmation:
 
         database.check_then_add_or_update_amiibo([other], skip_delisting=True)
 
-        self._assert_pending(database, None, 0)
+        self._assert_pending(database, "Out of Stock", 1)
         assert self._item(database).missed_count == 0
+
+    def test_alternating_out_of_stock_and_missing_still_confirms(self, database):
+        database.check_then_add_or_update_amiibo([_datum(), _datum("https://t.com/2")])
+
+        assert self._run_with_other(database, "Out of Stock") == []
+        assert self._run_with_other(database, None) == []
+        assert self._run_with_other(database, "Out of Stock") == []
+        assert self._run_with_other(database, None) == []
+        assert self._run_with_other(database, "Out of Stock") == ["Out of Stock"]
+        assert self._item(database).Stock == "Out of Stock"
+        self._assert_pending(database, None, 0)
+
+        # The real restock is alerted.
+        assert self._run_with_other(database, "In stock") == ["In stock"]
+        assert self._item(database).Stock == "In stock"
+
+    def test_delisting_clears_the_count(self, database):
+        database.check_then_add_or_update_amiibo([_datum(), _datum("https://t.com/2")])
+        assert self._run_with_other(database, "Out of Stock") == []
+        self._assert_pending(database, "Out of Stock", 1)
+
+        assert self._run_with_other(database, None) == []
+        assert self._run_with_other(database, None) == ["Delisted"]
+
+        item = self._item(database)
+        assert not item.is_active
+        self._assert_pending(database, None, 0)
 
     def test_price_change_is_not_reported_while_waiting(self, database):
         database.check_then_add_or_update_amiibo([_datum(price="$19.99")])
@@ -1468,7 +1498,9 @@ class TestNewOnly:
         assert self._item(database).Stock == "Out of Stock"
         assert len(self._outbox(database)) == 1
 
-    def test_skipped_alerts_are_logged_only_when_there_are_some(self, database, caplog):
+    def test_held_back_changes_are_logged_only_when_there_are_some(
+        self, database, caplog
+    ):
         database.check_then_add_or_update_amiibo(
             [_datum("https://t.com/1"), _datum("https://t.com/2")]
         )
@@ -1477,7 +1509,7 @@ class TestNewOnly:
             database.check_then_add_or_update_amiibo(
                 [_datum("https://t.com/1"), _datum("https://t.com/2")], new_only=True
             )
-        assert "skipped" not in caplog.text
+        assert "held back" not in caplog.text
 
         with caplog.at_level("INFO"):
             database.check_then_add_or_update_amiibo(
@@ -1487,7 +1519,7 @@ class TestNewOnly:
                 ],
                 new_only=True,
             )
-        assert "new-only: skipped 2 alert(s)" in caplog.text
+        assert "new-only: held back 2 change(s)" in caplog.text
 
     def test_existing_item_changes_still_alert_by_default(self, database):
         database.check_then_add_or_update_amiibo([_datum(stock="In stock")])
